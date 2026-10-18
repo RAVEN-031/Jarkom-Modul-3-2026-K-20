@@ -176,7 +176,30 @@ host kugisaki {
 }
 ```
 
+## Soal 7
 
+IP client sesuai dengan lease
+
+<img width="1920" height="1200" alt="image" src="https://github.com/user-attachments/assets/1e81fb33-4e8f-42af-adbe-7183dec41e38" />
+
+
+## Soal 8
+
+Untuk setiap DHCP request terdapat Discover -> Offer -> Request -> Acknowledge. giaddr sesuai dengan IP dari ethernet port yang terhubung dengan subnet dimana client meminta IP
+
+<img width="1920" height="1200" alt="image" src="https://github.com/user-attachments/assets/3cadb6f1-f862-4bed-8aad-e1a14703f5cd" />
+
+## Soal 9
+
+Saat client mencari lease dengan keadaan relay mati, client gagal mendapatkan lease. Setelah relay kembali dinyalakan, client bisa mendapatkan lease.
+
+<img width="1920" height="1200" alt="image" src="https://github.com/user-attachments/assets/4057406d-8ced-43b5-8d51-9b11d6ba90fa" />
+
+## Soal 10
+
+Jika server dan relay DHCP direstart, client tetap bisa mendapatkan kembali IP mereka karena server dan relay sudah disetup untuk autostart
+
+![Uploading image.png…]()
 
 ## Soal 11
 
