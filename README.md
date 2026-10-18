@@ -1,4 +1,184 @@
-﻿## Soal 11
+# Jarkom-Modul-3-2026-K-20
+
+## Soal 1
+
+Setup Jichi sebagai router utama yang menghubungkan semua subnet.
+
+```bash
+#!/bin/sh
+# jichi: router bootstrap (/root/init.sh)
+set -e
+
+# IPv4 forwarding
+sysctl -w net.ipv4.ip_forward=1
+grep -q '^net.ipv4.ip_forward=1' /etc/sysctl.conf 2>/dev/null || \
+    echo 'net.ipv4.ip_forward=1' >> /etc/sysctl.conf
+
+# DNS resolver
+grep -q '192.168.122.1' /etc/resolv.conf 2>/dev/null || \
+    echo 'nameserver 192.168.122.1' >> /etc/resolv.conf
+
+# source-NAT toward the NAT uplink
+apt-get update -qq && apt-get install -y -qq iptables || \
+    echo "WARN: iptables install failed this boot (no uplink yet?)"
+if command -v iptables >/dev/null 2>&1; then
+    iptables -t nat -C POSTROUTING -o eth0 -j MASQUERADE 2>/dev/null || \
+        iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE
+fi
+
+echo "jichi init: forwarding + SNAT done"
+```
+
+## Soal 2
+
+Config Tengen untuk setiap network
+
+```dhcpd
+# /etc/dhcp/dhcpd.conf pada tengen (192.221.4.10)
+ddns-update-style none;
+authoritative;
+default-lease-time 600;
+max-lease-time 3600;
+option domain-name-servers 192.168.122.1, 192.221.1.2, 192.221.1.3;
+
+# Subnet Network 4 (Data Center - Lokal Server Tengen, tanpa pool dinamis)
+subnet 192.221.4.0 netmask 255.255.255.0 {
+    option routers 192.221.4.1;
+}
+
+# Subnet Network 2 (Divisi A)
+subnet 192.221.2.0 netmask 255.255.255.0 {
+    option routers 192.221.2.1;
+}
+
+# Subnet Network 3 (Divisi B)
+subnet 192.221.3.0 netmask 255.255.255.0 {
+    option routers 192.221.3.1;
+}
+```
+
+## Soal 3
+
+Setup Jichi sebagai DHCP Relay antar subnet
+
+```bash
+# /etc/default/isc-dhcp-relay pada jichi
+SERVERS="192.221.4.10"
+INTERFACES="eth2 eth3 eth4"
+OPTIONS=""
+```
+
+```bash
+# Perintah eksekusi relay di latar belakang
+dhcrelay -d -i eth2 -i eth3 -i eth4 192.221.4.10
+```
+
+## Soal 4
+
+Setup Pool 1 & 2 Network 2
+
+```dhcpd
+# /etc/dhcp/dhcpd.conf pada tengen
+# ---- MAC Classes: Division A (Tim Dev vs Tim Support) ----
+class "itadori" {
+    match if binary-to-ascii(16, 8, ":", substring(hardware, 1, 6)) = "2:42:e3:c8:c5:0";
+}
+class "fushiguro" {
+    match if binary-to-ascii(16, 8, ":", substring(hardware, 1, 6)) = "2:42:e5:76:50:0";
+}
+class "zenin" {
+    match if binary-to-ascii(16, 8, ":", substring(hardware, 1, 6)) = "2:42:da:40:e3:0";
+}
+class "okkotsu" {
+    match if binary-to-ascii(16, 8, ":", substring(hardware, 1, 6)) = "2:42:d6:1a:2:0";
+}
+
+# ---- Net 2 Scope: Division A ----
+# Excluded: 192.221.2.36 to 192.221.2.69 is not allocated in any pool
+subnet 192.221.2.0 netmask 255.255.255.0 {
+    option routers 192.221.2.1;
+
+    # Pool 1 (Tim Dev: itadori & fushiguro) -> 192.221.2.10 - 192.221.2.35
+    pool {
+        allow members of "itadori";
+        allow members of "fushiguro";
+        range 192.221.2.10 192.221.2.35;
+    }
+
+    # Pool 2 (Tim Support: zenin & okkotsu) -> 192.221.2.70 - 192.221.2.95
+    pool {
+        allow members of "zenin";
+        allow members of "okkotsu";
+        range 192.221.2.70 192.221.2.95;
+    }
+}
+```
+
+## Soal 5
+
+Setup Short & Long lease Network 3
+
+```dhcpd
+# /etc/dhcp/dhcpd.conf pada tengen
+# ---- MAC Classes: Division B (Short Lease vs Long Lease) ----
+class "ino" {
+    match if binary-to-ascii(16, 8, ":", substring(hardware, 1, 6)) = "2:42:48:9:8:0";
+    default-lease-time 1800;
+    max-lease-time 3600;
+}
+class "kusakabe" {
+    match if binary-to-ascii(16, 8, ":", substring(hardware, 1, 6)) = "2:42:9d:66:f5:0";
+    default-lease-time 1800;
+    max-lease-time 3600;
+}
+class "miwa" {
+    match if binary-to-ascii(16, 8, ":", substring(hardware, 1, 6)) = "2:42:e5:3e:13:0";
+    default-lease-time 43200;
+    max-lease-time 86400;
+}
+
+# ---- Net 3 Scope: Division B (Field Teams) ----
+subnet 192.221.3.0 netmask 255.255.255.0 {
+    option routers 192.221.3.1;
+    option domain-name-servers 192.221.1.2, 192.221.1.3;
+    option domain-name "k20.com";
+    option domain-search "k20.com", "k-20.com";
+
+    # Pool Short Lease (ino & kusakabe: 30 minutes / 1800s)
+    pool {
+        allow members of "ino";
+        allow members of "kusakabe";
+        range 192.221.3.10 192.221.3.89;
+        default-lease-time 1800;
+        max-lease-time 3600;
+    }
+
+    # Pool Long Lease (miwa: 12 hours / 43200s)
+    pool {
+        allow members of "miwa";
+        range 192.221.3.100 192.221.3.199;
+        default-lease-time 43200;
+        max-lease-time 86400;
+    }
+}
+```
+
+## Soal 6
+
+Setup Kugisaki sebagai static dhcp lease
+
+```dhcpd
+# /etc/dhcp/dhcpd.conf pada tengen
+# ---- Fixed Address: Kugisaki VIP Reservation ----
+host kugisaki {
+    hardware ethernet 02:42:e8:81:20:00;
+    fixed-address 192.221.3.99;
+}
+```
+
+
+
+## Soal 11
 
 Sebagai penjaga gerbang informasi di Subnet 1 (DMZ), `utahime` bertindak sebagai Authoritative DNS Master dan `shoko` sebagai Authoritative DNS Slave untuk domain `jujutsu.k20.com` serta domain tanda-hubung `jujutsu.k-20.com`. Pengaturan transfer zona (`allow-transfer` dan `also-notify`) diterapkan dari `utahime` ke `shoko` agar basis data domain tersinkronisasi secara otomatis.
 
